@@ -1,0 +1,15 @@
+port: 7880
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+  # Browsers use --node-ip (docker-compose.yml). Egress uses the Docker network address.
+  advertise_internal_ip: true
+redis:
+  address: redis:6379
+keys:
+  # Local development only. Must match LIVEKIT_API_* in .env
+  devkey: local-dev-secret-change-me-in-production
+webhook:
+  api_key: devkey
+  urls: ["http://host.docker.internal:3000/webhooks/livekit"]

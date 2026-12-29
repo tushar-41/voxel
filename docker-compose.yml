@@ -1,0 +1,62 @@
+name: voxel
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: voxel
+      POSTGRES_PASSWORD: voxel
+      POSTGRES_DB: voxel
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voxel -d voxel"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    command: --config /etc/livekit.yaml --node-ip ${LIVEKIT_NODE_IP:-127.0.0.1}
+    volumes: ["./infra/livekit.yaml:/etc/livekit.yaml:ro"]
+    ports:
+      - "7880:7880"     # signaling (WebSocket) and server API
+      - "7881:7881"     # media over TCP, fallback
+      - "7882:7882/udp" # media over UDP, preferred
+    extra_hosts: ["host.docker.internal:host-gateway"] # webhooks reach the API on the host
+    depends_on:
+      redis: { condition: service_healthy }
+
+  # Joins rooms as a hidden participant and turns them into MP4 or HLS files.
+  egress:
+    image: livekit/egress:v1.16.0
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+    volumes: ["./infra/egress.yaml:/etc/egress.yaml:ro"]
+    shm_size: 1gb
+    depends_on:
+      livekit: { condition: service_started }
+      s3: { condition: service_started }
+
+  # Local stand-in for S3. Each bucket is a folder in the volume.
+  s3:
+    image: versity/versitygw:v1.12.0
+    entrypoint: ["/bin/sh", "-c", "mkdir -p /data/voxel && exec versitygw --port :9000 --health /healthz posix /data"]
+    environment:
+      ROOT_ACCESS_KEY: voxel
+      ROOT_SECRET_KEY: voxel-local-secret
+    ports: ["127.0.0.1:9000:9000"]
+    volumes: ["s3data:/data"]
+
+volumes:
+  pgdata:
+  s3data:
